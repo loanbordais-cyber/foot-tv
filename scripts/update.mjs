@@ -1,0 +1,65 @@
+// Récupère le programme TV sur programmefoot.com et écrit data/programme.json.
+// Lancé chaque heure par GitHub Actions (voir .github/workflows/update.yml).
+import { writeFileSync, readFileSync, existsSync } from 'node:fs';
+
+const BASE = 'https://www.programmefoot.com';
+const PAGES = [
+  '/',
+  '/competition/angleterre/premier-league',
+  '/competition/espagne/liga',
+  '/competition/italie/serie-a',
+  '/competition/allemagne/bundesliga',
+  '/competition/france/ligue-1',
+  '/equipe/stade-rennais-fc',
+  '/equipe/real-madrid'
+];
+
+const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+const text = s => s.replace(/<[^>]*>/g, '').replace(/&(#x?[0-9a-f]+|\w+);/gi, (m, e) =>
+  e[0] === '#' ? String.fromCodePoint(e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1)) : (ENT[e] ?? m)).trim();
+const attr = (s, name) => { const m = s.match(new RegExp(name + '="([^"]*)"')); return m ? text(m[1]) : ''; };
+
+function parse(html, names) {
+  for (const m of html.matchAll(/<article class="card comp-card" data-comp="([^"]+)">[\s\S]*?<h3>([\s\S]*?)<\/h3>/g)) names[m[1]] = text(m[2]);
+  const out = [];
+  for (const m of html.matchAll(/<li class="m( [^"]*)?"([^>]*)>([\s\S]*?)<\/li>/g)) {
+    const cls = m[1] || '', head = m[2], body = m[3];
+    const ts = +attr(head, 'data-ts');
+    const link = body.match(/<a class="m-teams m-link" href="([^"]+)"/);
+    const teams = [...body.matchAll(/<span class="n-l">([\s\S]*?)<\/span>/g)].map(x => text(x[1]));
+    if (!ts || !link || teams.length < 2) continue;
+    const sc = [...body.matchAll(/<b class="t-sc">(\d+)<\/b>/g)].map(x => +x[1]);
+    const ch = body.match(/<a class="m-ch"[^>]*title="([^"]*)"/);
+    const slugs = attr(head, 'data-teams').split(' ');
+    out.push({
+      id: link[1], ts, comp: attr(head, 'data-comp'),
+      home: teams[0], away: teams[1], hs: slugs[0] || '', as: slugs[1] || '',
+      ch: ch ? text(ch[1]).split(/,\s*/).filter(Boolean) : [],
+      sc: sc.length === 2 ? sc : null,
+      st: /is-live/.test(cls) ? 'live' : /is-over/.test(cls) ? 'over' : ''
+    });
+  }
+  return out;
+}
+
+const names = {}, all = new Map();
+let ok = 0;
+for (const p of PAGES) {
+  try {
+    const r = await fetch(BASE + p, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; foot-tv-perso/1.0)', 'Accept-Language': 'fr-FR' } });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    for (const m of parse(await r.text(), names)) if (!all.has(m.id) || (m.sc && !all.get(m.id).sc)) all.set(m.id, m);
+    ok++;
+  } catch (e) { console.error('Échec', p, e.message); }
+  await new Promise(r => setTimeout(r, 800));
+}
+if (!ok) { console.error('Aucune page lue, on garde les anciennes données.'); process.exit(1); }
+
+const now = Date.now() / 1000;
+const matches = [...all.values()].filter(m => m.ts > now - 3 * 86400).sort((a, b) => a.ts - b.ts)
+  .map(m => ({ ...m, cn: names[m.comp] || m.comp }));
+const file = 'data/programme.json';
+const prev = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+if (prev && JSON.stringify(prev.matches) === JSON.stringify(matches)) { console.log('Rien de nouveau.'); process.exit(0); }
+writeFileSync(file, JSON.stringify({ updated: new Date().toISOString(), matches }, null, 0) + '\n');
+console.log(matches.length, 'matchs écrits depuis', ok, 'pages.');

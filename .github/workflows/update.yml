@@ -1,0 +1,46 @@
+name: Programme TV et site
+
+on:
+  schedule:
+    - cron: "17 * * * *"   # chaque heure
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Récupérer le programme TV
+        run: node scripts/update.mjs || echo "Programme non mis à jour, on garde l'ancien"
+      - name: Enregistrer le programme
+        run: |
+          if ! git diff --quiet data/programme.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/programme.json
+            git commit -m "Mise à jour du programme TV"
+            git push
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+      - id: deploy
+        uses: actions/deploy-pages@v4
