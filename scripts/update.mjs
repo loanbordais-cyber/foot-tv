@@ -58,6 +58,37 @@ if (!ok) { console.error('Aucune page lue, on garde les anciennes données.'); p
 const now = Date.now() / 1000;
 const matches = [...all.values()].filter(m => m.ts > now - 3 * 86400).sort((a, b) => a.ts - b.ts)
   .map(m => ({ ...m, cn: names[m.comp] || m.comp }));
+// ---------- Combats : UFC et PFL (ESPN) + liste manuelle ----------
+async function combats() {
+  const out = [];
+  for (const [lg, org] of [['ufc', 'UFC'], ['pfl', 'PFL']]) {
+    try {
+      const r = await fetch(`https://site.api.espn.com/apis/site/v2/sports/mma/${lg}/scoreboard`);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      for (const c of j.leagues?.[0]?.calendar || []) {
+        const label = c.label || '', t = Date.parse(c.startDate);
+        if (!label || !t || t < Date.now() - 12 * 3600e3) continue;
+        // Seulement les gros événements : UFC numérotés, PFL Champions/Super Fights, et tout ce qui se passe en France
+        const big = /^UFC \d+/.test(label) || /Paris|Lyon|Marseille|Nice|France|Champions|Super ?Fight/i.test(label);
+        if (!big) continue;
+        const [titre, affiche = ''] = label.split(/:\s*/);
+        let [a, b] = affiche.split(/\s+vs\.?\s+/i);
+        let rev = '';
+        if (b && /\s\d+$/.test(b)) { b = b.replace(/\s\d+$/, ''); rev = ' · revanche'; }
+        out.push({ id: lg + '-' + t, sport: 'MMA', org, titre: titre.trim() + rev, a: a || '', b: b || '', debut: new Date(t).toISOString(), chaines: ['RMC Sport'] });
+      }
+    } catch (e) { console.error('Combats', lg, e.message); }
+  }
+  let manuels = [];
+  try { manuels = JSON.parse(readFileSync('data/combats-manuels.json', 'utf8')); } catch (e) {}
+  for (const m of manuels) if (Date.parse(m.principal || m.debut) > Date.now() - 12 * 3600e3) out.push(m);
+  out.sort((x, y) => Date.parse(x.debut) - Date.parse(y.debut));
+  writeFileSync('data/combats.json', JSON.stringify({ updated: new Date().toISOString(), combats: out }) + '\n');
+  console.log(out.length, 'combats écrits.');
+}
+await combats();
+
 const file = 'data/programme.json';
 const prev = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
 if (prev && JSON.stringify(prev.matches) === JSON.stringify(matches)) { console.log('Rien de nouveau.'); process.exit(0); }

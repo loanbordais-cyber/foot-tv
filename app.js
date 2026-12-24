@@ -92,6 +92,8 @@ function chStyle(name) {
   if (n.includes('amazon') || n.includes('prime')) return 'background:#00a8e1;color:#fff';
   if (n.includes('france')) return 'background:#1d4ed8;color:#fff';
   if (n.includes('m6') || n.includes('w9')) return 'background:#d62b2b;color:#fff';
+  if (n.includes('rmc')) return 'background:#e30613;color:#fff';
+  if (n.includes('youtube')) return 'background:#ff0000;color:#fff';
   if (n.includes('tf1')) return 'background:#0045a6;color:#fff';
   if (n.includes('équipe') || n.includes('equipe')) return 'background:#e4002b;color:#fff';
   return '';
@@ -144,6 +146,12 @@ async function loadProg(force) {
   if (!force && prog && Date.now() - (prog.got || 0) < PROG_TTL) return;
   try { const d = await getJSON('data/programme.json?v=' + Math.floor(Date.now() / 60e3)); d.got = Date.now(); prog = d; store.set('prog', d); }
   catch (e) { errs.prog = true; }
+}
+let fights = store.get('fights');
+async function loadFights(force) {
+  if (!force && fights && Date.now() - (fights.got || 0) < PROG_TTL) return;
+  try { const d = await getJSON('data/combats.json?v=' + Math.floor(Date.now() / 60e3)); d.got = Date.now(); fights = d; store.set('fights', d); }
+  catch (e) { errs.fights = true; }
 }
 function parseStand(j) {
   const ents = (j.children?.[0]?.standings?.entries) || j.standings?.entries || [];
@@ -324,6 +332,33 @@ function renderLeagues() {
   $('main').innerHTML = '';
 }
 
+// ---------- Combats ----------
+const hm = t => new Date(t).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Paris' }).replace(':', 'h');
+const dayLabel = t => {
+  const d = new Date(t), k = dayKey(d), today = dayKey(new Date()), tom = dayKey(new Date(Date.now() + 864e5));
+  if (k === today) return "Ce soir";
+  if (k === tom) return 'Demain';
+  return d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'Europe/Paris' });
+};
+function renderFights() {
+  $('head').innerHTML = `<div class="bar"><div style="flex:1"><h1>Combats</h1><div class="sub">Les grosses soirées MMA &amp; boxe · heure française</div></div>${refreshBtn}</div>`;
+  const list = (fights?.combats || []).filter(f => Date.parse(f.principal || f.debut) > Date.now() - 4 * 3600e3);
+  if (!fights) { $('main').innerHTML = `<p class="empty">${errs.fights ? 'Impossible de charger les combats.' : 'Chargement…'}</p>`; return; }
+  if (!list.length) { $('main').innerHTML = '<p class="empty">Aucune grosse soirée de prévue pour l’instant.</p>'; return; }
+  $('main').innerHTML = `<div class="fights">${list.map(f => {
+    const now = Date.now(), start = Date.parse(f.debut), main = f.principal ? Date.parse(f.principal) : null;
+    const live = now >= start && now < (main || start) + 3 * 3600e3;
+    return `<article class="fight${live ? ' on' : ''}">
+      <div class="fhead"><span class="fsport ${f.sport === 'Boxe' ? 'bx' : 'mma'}">${esc(f.org || f.sport)}</span><span class="fwhen">${live ? '<i class="dot"></i>En cours' : esc(dayLabel(start))}</span></div>
+      ${f.a && f.b ? `<div class="fvs"><b>${esc(f.a)}</b><em>vs</em><b>${esc(f.b)}</b></div>` : ''}
+      <div class="fname">${esc(f.sport === 'Boxe' ? f.lieu || '' : f.titre)}</div>
+      <div class="ftimes"><div><span>Début de la soirée</span><b>${hm(start)}</b></div>${main ? `<div><span>Combat principal</span><b>vers ${hm(main)}</b></div>` : `<div><span>Combat principal</span><b>vers ${hm(start + 3 * 3600e3)}</b></div>`}</div>
+      <div class="chs">${(f.chaines || []).map(c => `<span class="ch" style="${chStyle(c)}">${esc(c)}</span>`).join('')}</div>
+      ${f.note ? `<p class="fnote">${esc(f.note)}</p>` : ''}
+    </article>`;
+  }).join('')}</div>`;
+}
+
 let seg = 'table';
 function renderLeague(l) {
   const t = tables[l.espn];
@@ -356,13 +391,14 @@ function renderLeague(l) {
 }
 
 // ---------- Navigation ----------
-const route = () => { const h = location.hash.slice(1); if (LG[h]) return { name: 'league', l: LG[h] }; if (h === 'championnats') return { name: 'leagues' }; return { name: 'matchs' }; };
+const route = () => { const h = location.hash.slice(1); if (LG[h]) return { name: 'league', l: LG[h] }; if (h === 'championnats') return { name: 'leagues' }; if (h === 'combats') return { name: 'fights' }; return { name: 'matchs' }; };
 function render() {
   for (const l of LEAGUES) tables[l.espn] = liveTable(l.espn);
   const r = route();
   $('tab-matchs').setAttribute('aria-current', r.name === 'matchs' ? 'page' : 'false');
-  $('tab-lg').setAttribute('aria-current', r.name !== 'matchs' ? 'page' : 'false');
-  if (r.name === 'league') renderLeague(r.l); else if (r.name === 'leagues') renderLeagues(); else renderMatches();
+  $('tab-lg').setAttribute('aria-current', r.name === 'leagues' || r.name === 'league' ? 'page' : 'false');
+  $('tab-mma').setAttribute('aria-current', r.name === 'fights' ? 'page' : 'false');
+  if (r.name === 'fights') renderFights(); else if (r.name === 'league') renderLeague(r.l); else if (r.name === 'leagues') renderLeagues(); else renderMatches();
 }
 
 // Ce qu'il faut charger pour l'écran affiché
@@ -380,8 +416,9 @@ async function refresh(force) {
   const btn = $('refresh'); if (btn) btn.disabled = true;
   try {
     errs.espn = false;
-    await loadProg(force);
+    await Promise.all([loadProg(force), loadFights(force)]);
     render();
+    if (route().name === 'fights') return;
     await Promise.all([...LEAGUES.map(l => loadStand(l.espn, force)), ...needed().map(k => { const [e, d] = k.split('|'); return loadBoard(e, d.slice(0, 4) + '-' + d.slice(4, 6) + '-' + d.slice(6), force); })]);
   } finally { busy = false; render(); }
 }
