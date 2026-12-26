@@ -141,3 +141,18 @@ table.st{width:100%;border-collapse:collapse;background:var(--card);border:1px s
 .ftimes b{font:800 24px "Barlow Condensed"}
 .fight .chs{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
 .fnote{margin:10px 0 0;font-size:12.5px;opacity:.8;text-align:center}
+
+/* Sélections nationales : compact et repliable */
+.nats{margin:18px 0 0;border-radius:16px;background:var(--card, rgba(127,127,127,.08));border:1px solid rgba(127,127,127,.18);overflow:hidden}
+.nats summary{cursor:pointer;padding:12px 14px;font:800 18px "Barlow Condensed";display:flex;justify-content:space-between;align-items:center;list-style:none}
+.nats summary::-webkit-details-marker{display:none}
+.nats summary span{font:600 12.5px Inter,sans-serif;color:var(--mute)}
+.nats summary::after{content:"›";font-size:22px;transform:rotate(90deg);transition:transform .2s;margin-left:8px}
+.nats[open] summary::after{transform:rotate(-90deg)}
+.nats ul{list-style:none;margin:0;padding:0 10px 8px}
+.nats li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 4px;border-top:1px solid rgba(127,127,127,.15);font-size:13.5px}
+.nats li.fr{font-weight:700}
+.nats li.fr .nt::before{content:"🇫🇷 "}
+.nats time{font-weight:700;color:var(--mute);font-variant-numeric:tabular-nums}
+.nats .nt b{display:inline-block;min-width:22px;text-align:center}
+.nats .nc .ch{font-size:11px;padding:2px 6px}

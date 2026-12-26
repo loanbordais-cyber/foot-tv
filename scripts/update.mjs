@@ -10,6 +10,11 @@ const PAGES = [
   '/competition/italie/serie-a',
   '/competition/allemagne/bundesliga',
   '/competition/france/ligue-1',
+  '/competition/europe/ligue-des-champions-uefa',
+  // Sélections nationales (trêves internationales)
+  '/equipe/france',
+  '/competition/europe/uefa-nations-league',
+  '/competition/international/matchs-amicaux',
   '/equipe/stade-rennais-fc',
   '/equipe/real-madrid'
 ];
@@ -41,6 +46,13 @@ function parse(html, names) {
   }
   return out;
 }
+
+// Ajoute les autres compétitions de sélections que le site propose (éliminatoires Euro / Coupe du monde…)
+try {
+  const idx = await (await fetch(BASE + '/competition/', { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; foot-tv-perso/1.0)' } })).text();
+  for (const [, h] of idx.matchAll(/href="(\/competition\/[a-z-]+\/[a-z0-9-]+)"/g))
+    if (/international|nations|monde|eliminatoires|qualif|euro-?20|coupe-d-europe|can-|copa-america/.test(h) && !/u1\d|u2\d|femin|youth|club/.test(h) && !PAGES.includes(h)) PAGES.push(h);
+} catch (e) { console.error('Index des compétitions illisible', e.message); }
 
 const names = {}, all = new Map();
 let ok = 0;

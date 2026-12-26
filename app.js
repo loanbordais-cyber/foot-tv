@@ -4,6 +4,7 @@
 
 // ---------- Réglages ----------
 const LEAGUES = [
+  { key: 'ligue-des-champions-uefa', espn: 'uefa.champions', name: 'Ligue des champions', country: 'Europe', bg: '#0b1d5e', fg: '#fff', ab: 'LDC', cup: true },
   { key: 'ligue-1', espn: 'fra.1', name: 'Ligue 1', country: 'France', bg: '#091c3e', fg: '#cdfb48', ab: 'L1' },
   { key: 'premier-league', espn: 'eng.1', name: 'Premier League', country: 'Angleterre', bg: '#3d195b', fg: '#fff', ab: 'PL' },
   { key: 'liga', espn: 'esp.1', name: 'Liga', country: 'Espagne', bg: '#ff4b44', fg: '#fff', ab: 'LL' },
@@ -11,6 +12,10 @@ const LEAGUES = [
   { key: 'bundesliga', espn: 'ger.1', name: 'Bundesliga', country: 'Allemagne', bg: '#d20515', fg: '#fff', ab: 'BL' }
 ];
 const LG = Object.fromEntries(LEAGUES.map(l => [l.key, l]));
+const DOMESTIC = LEAGUES.filter(l => !l.cup);
+const UCL = 'ligue-des-champions-uefa';
+// Compétitions de sélections nationales : affichées en petit, à part
+const isNat = m => /nations|amicaux|eliminatoires|qualif|coupe-du-monde|euro-?20|copa-america|coupe-d-afrique/.test(m.comp) && !/u1\d|u2\d|femin|youth/.test(m.comp);
 // Coupes où jouent nos équipes de cœur, pour les scores en direct
 const CUPS = { 'coupe-de-france': 'fra.coupe_de_france', 'ligue-des-champions-uefa': 'uefa.champions', 'uefa-europa-league': 'uefa.europa',
   'uefa-europa-conference-league': 'uefa.europa.conf', 'coupe-du-roi': 'esp.copa_del_rey', 'supercoupe-despagne': 'esp.super_cup' };
@@ -53,8 +58,13 @@ const CLUBS = [
   [7, ['aston villa', 'roma', 'atalanta', 'lazio', 'leipzig', 'lille', 'lens', 'rennes']],
   [6, ['athletic', 'betis', 'sociedad', 'villarreal', 'séville', 'sevilla', 'stuttgart', 'francfort', 'frankfurt', 'nice', 'brighton', 'fiorentina', 'bologne', 'bologna']]
 ];
+const NATIONS = [[10, ['france']], [9, ['espagne', 'angleterre', 'argentine', 'brésil', 'bresil', 'allemagne', 'portugal']],
+  [8, ['italie', 'pays-bas', 'belgique']], [7, ['croatie', 'maroc', 'uruguay', 'norvège', 'norvege', 'colombie', 'états-unis', 'etats-unis']]];
+const natWeight = t => { const n = norm(t); for (const [w, keys] of NATIONS) if (keys.some(k => n === k || n.startsWith(k + ' '))) return w; return 4; };
+const natScore = m => natWeight(m.home) + natWeight(m.away) + Math.min(natWeight(m.home), natWeight(m.away));
 const weight = t => { const n = norm(t); for (const [w, keys] of CLUBS) if (keys.some(k => n.includes(k))) return w; return 4; };
-const score = m => { const a = weight(m.home), b = weight(m.away); return a + b + Math.min(a, b); };
+// La Ligue des champions passe devant à affiche égale
+const score = m => { const a = weight(m.home), b = weight(m.away); return a + b + Math.min(a, b) + (m.comp === UCL ? 5 : 0); };
 const isHot = m => Math.min(weight(m.home), weight(m.away)) >= 7 || score(m) >= 22;
 
 // ---------- Couleurs des clubs, écussons, chaînes ----------
@@ -112,7 +122,8 @@ const FR = { 'Internazionale': 'Inter', 'Napoli': 'Naples', 'Barcelona': 'FC Bar
   'Real Betis': 'Betis', 'Málaga': 'Malaga', 'SV Elversberg': 'Elversberg', 'SC Paderborn 07': 'Paderborn', 'FC Augsburg': 'Augsbourg' };
 const NOTE_FR = { 'champions league': 'Ligue des champions', 'champions league qualifying': 'Barrages Ligue des champions', 'europa league': 'Ligue Europa',
   'europa league qualifying': 'Barrages Ligue Europa', 'conference league': 'Ligue Conférence', 'conference league qualifying': 'Barrages Ligue Conférence',
-  'relegation': 'Relégation', 'relegation playoff': 'Barrage de relégation', 'relegation play-off': 'Barrage de relégation', 'promotion': 'Promotion' };
+  'qualifies for round of 16': 'Huitièmes de finale', 'knockout phase playoffs - seeded': 'Barrages (tête de série)',
+  'knockout phase playoffs - unseeded': 'Barrages', 'eliminated': 'Éliminé', 'relegation': 'Relégation', 'relegation playoff': 'Barrage de relégation', 'relegation play-off': 'Barrage de relégation', 'promotion': 'Promotion' };
 const noteFr = d => NOTE_FR[norm(d || '')] || d || '';
 
 // ---------- Rapprocher un match programmefoot (français) et un match ESPN (anglais) ----------
@@ -229,7 +240,7 @@ function liveTable(espn) {
 const tables = {};
 function rankOf(teamId, espnHint) {
   if (!teamId) return null;
-  const order = [espnHint, ...LEAGUES.map(l => l.espn)];
+  const order = [espnHint, ...DOMESTIC.map(l => l.espn)];
   for (const e of order) { const t = tables[e]; const r = t?.find(x => x.id === teamId); if (r) return { ...r, lg: e }; }
   return null;
 }
@@ -259,7 +270,7 @@ function view(m) {
 const rkPill = (r, withLg) => {
   if (!r) return '';
   const d = r.delta ? `<span class="${r.delta > 0 ? 'up' : 'down'}">${r.delta > 0 ? '▲' : '▼'}${Math.abs(r.delta)}</span>` : '';
-  const SHORT = { 'fra.1': 'L1', 'eng.1': 'PL', 'esp.1': 'Liga', 'ita.1': 'Serie A', 'ger.1': 'Bundesliga' };
+  const SHORT = { 'uefa.champions': 'LDC', 'fra.1': 'L1', 'eng.1': 'PL', 'esp.1': 'Liga', 'ita.1': 'Serie A', 'ger.1': 'Bundesliga' };
   const lgn = withLg ? ' · ' + (SHORT[r.lg] || '') : '';
   return `<span class="rk" title="Place au classement"><b>${ord(r.rank)}</b>${esc(lgn)}${d}</span>`;
 };
@@ -288,7 +299,7 @@ function updLine() {
 const refreshBtn = `<button id="refresh" type="button" aria-label="Actualiser"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg><span>Actualiser</span></button>`;
 
 // Liste des matchs gardés : 5 grands championnats + équipes de cœur
-const kept = () => (prog?.matches || []).filter(m => LG[m.comp] || favOf(m));
+const kept = () => (prog?.matches || []).filter(m => LG[m.comp] || favOf(m) || isNat(m));
 
 let sel = dayKey(new Date());
 function renderMatches() {
@@ -296,27 +307,35 @@ function renderMatches() {
   const all = kept().filter(m => dayKey(new Date(m.ts * 1000)) >= today);
   const lastDay = all.reduce((a, m) => { const d = dayKey(new Date(m.ts * 1000)); return d > a ? d : a; }, today);
   const days = [];
-  for (let d = parseDay(today); dayKey(d) <= lastDay && days.length < 21 || days.length < 3; d.setDate(d.getDate() + 1)) days.push(dayKey(d));
+  // 7 jours d'affilée, puis seulement les jours où il y a des matchs (LDC, trêve…)
+  const withM = new Set(all.map(m => dayKey(new Date(m.ts * 1000))));
+  for (let d = parseDay(today), i = 0; (dayKey(d) <= lastDay || days.length < 3) && days.length < 40; d.setDate(d.getDate() + 1), i++) if (i < 7 || withM.has(dayKey(d))) days.push(dayKey(d));
   if (!days.includes(sel)) sel = today;
   const dt = parseDay(sel), dayLabel = `${DOW[dt.getDay()]} ${dt.getDate()} ${MON[dt.getMonth()]}`;
-  const list = all.filter(m => dayKey(new Date(m.ts * 1000)) === sel).map(view)
-    .sort((a, b) => (!!a.sc && a.st !== 'live') - (!!b.sc && b.st !== 'live') || score(b) - score(a) || a.ts - b.ts);
+  const done = v => !!v.sc && v.st !== 'live';
+  const dayAll = all.filter(m => dayKey(new Date(m.ts * 1000)) === sel).map(view);
+  const list = dayAll.filter(v => !isNat(v)).sort((a, b) => done(a) - done(b) || score(b) - score(a) || a.ts - b.ts);
+  const nats = dayAll.filter(v => isNat(v)).sort((a, b) => done(a) - done(b) || natScore(b) - natScore(a) || a.ts - b.ts);
+  // Jour de trêve : la plus belle affiche de sélections passe en grand
+  if (!list.length && nats.length) list.push(nats.shift());
   const top = list[0];
   let hero;
-  if (!top) hero = `<div class="empty"><div class="lbl" style="justify-content:center">${esc(dayLabel)}</div><div class="cond">Relâche ce jour-là</div><p style="margin:6px 0 0;opacity:.85">Aucun match des 5 grands championnats à la télé.</p></div>`;
+  if (!top) hero = `<div class="empty"><div class="lbl" style="justify-content:center">${esc(dayLabel)}</div><div class="cond">Relâche ce jour-là</div><p style="margin:6px 0 0;opacity:.85">Aucun gros match à la télé.</p></div>`;
   else hero = `<div class="lbl">L'affiche du ${esc(dayLabel)}${isHot(top) ? ' <span class="tag hot">Grosse affiche</span>' : ''}</div>
     <div class="teams"><div>${shield(top.home, 'xl')}<div class="tn">${esc(top.home)}</div>${rkPill(top.rh, true)}</div>
     <div class="board">${top.sc ? top.sc.join(' - ') : esc(timeOf(top))}${top.sc ? `<small>${top.st === 'live' ? esc(top.clock || 'en cours') : 'terminé'}</small>` : ''}</div>
     <div>${shield(top.away, 'xl')}<div class="tn">${esc(top.away)}</div>${rkPill(top.ra, true)}</div></div>
     <div class="meta">${top.st === 'live' ? liveTag : ''}${top.sc ? `<span>${esc(timeOf(top))}</span>` : ''}${chips(top)}<span style="opacity:.9">${esc(top.lg?.name || top.cn)}</span></div>`;
-  $('head').innerHTML = `<div class="bar"><div style="flex:1"><h1>Foot à la télé</h1><div class="sub">Les 5 grands championnats et tes équipes de cœur</div><div class="upd">${esc(updLine())}</div></div>${refreshBtn}</div>
+  $('head').innerHTML = `<div class="bar"><div style="flex:1"><h1>Foot à la télé</h1><div class="sub">Ligue des champions, 5 grands championnats et tes équipes de cœur</div><div class="upd">${esc(updLine())}</div></div>${refreshBtn}</div>
     <nav class="days" id="days" role="tablist" aria-label="Jours">${days.map((d, i) => { const x = parseDay(d); const n = all.filter(m => dayKey(new Date(m.ts * 1000)) === d).length;
       const lab = i === 0 ? "Aujourd'hui" : i === 1 ? 'Demain' : DOW[x.getDay()] + ' ' + x.getDate();
       return `<button class="day" role="tab" type="button" data-d="${d}" aria-selected="${d === sel}"><b>${lab}</b><span>${n ? n + ' match' + (n > 1 ? 's' : '') : '—'}</span></button>`; }).join('')}</nav>
     <section class="hero">${hero}</section>`;
   const rest = list.slice(1), mine = rest.filter(v => v.fav), others = rest.filter(v => !v.fav);
   $('main').innerHTML = (mine.length ? `<h2>Équipe de cœur</h2><div class="list">${mine.map(card).join('')}</div>` : '')
-    + (others.length ? `<h2>Les autres matchs <small>de la plus grosse affiche à la plus petite, terminés en bas</small></h2><div class="list">${others.map(card).join('')}</div>` : '');
+    + (others.length ? `<h2>Les autres matchs <small>de la plus grosse affiche à la plus petite, terminés en bas</small></h2><div class="list">${others.map(card).join('')}</div>` : '')
+    + (nats.length ? `<details class="nats"${nats.some(v => /^france$/i.test(v.home) || /^france$/i.test(v.away)) ? ' open' : ''}><summary>Sélections nationales <span>${nats.length} match${nats.length > 1 ? 's' : ''}</span></summary>
+      <ul>${nats.map(v => `<li${/^france$/i.test(v.home) || /^france$/i.test(v.away) ? ' class="fr"' : ''}><time>${esc(timeOf(v))}</time><span class="nt">${esc(v.home)} <b>${v.sc ? v.sc.join('-') : '-'}</b> ${esc(v.away)}</span><span class="nc">${chips(v)}</span></li>`).join('')}</ul></details>` : '');
   document.querySelector(`.day[data-d="${sel}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
